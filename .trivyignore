@@ -4,3 +4,8 @@
 # state bucket, and the frontend/CloudTrail buckets hold no secrets. A customer-managed KMS key
 # would add cost and key-policy complexity without a matching threat.
 AVD-AWS-0132
+
+# CloudTrail logs land in the trail bucket encrypted with SSE-S3 (same rationale as AVD-AWS-0132).
+# A CMK for CloudTrail needs its own key policy for cloudtrail.amazonaws.com and adds cost without a
+# matching threat here; tampering is already detectable through log file validation (digest files).
+AVD-AWS-0015
