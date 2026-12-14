@@ -16,10 +16,30 @@ locals {
 
   # Sample catalog so the store is not empty after the first deploy.
   seed_products = {
-    "p-001" = { name = "Nova Wireless Headphones", description = "Noise-cancelling over-ear headphones.", price = "79.99" }
-    "p-002" = { name = "Nova Smart Watch", description = "Fitness tracking with 7-day battery.", price = "129.00" }
-    "p-003" = { name = "Nova Mechanical Keyboard", description = "Hot-swappable switches, RGB backlight.", price = "59.50" }
-    "p-004" = { name = "Nova USB-C Hub", description = "7-in-1 hub with HDMI and card reader.", price = "34.90" }
+    "p-001" = { name = "Nova Wireless Headphones", description = "Noise-cancelling over-ear headphones.", price = "79.99", category = "Audio" }
+    "p-002" = { name = "Nova Smart Watch", description = "Fitness tracking with 7-day battery.", price = "129.00", category = "Wearables" }
+    "p-003" = { name = "Nova Mechanical Keyboard", description = "Hot-swappable switches, RGB backlight.", price = "59.50", category = "Computer accessories" }
+    "p-004" = { name = "Nova USB-C Hub", description = "7-in-1 hub with HDMI and card reader.", price = "34.90", category = "Computer accessories" }
+    "p-005" = { name = "Nova Ergonomic Mouse", description = "Silent clicks, 70-day battery.", price = "24.99", category = "Computer accessories" }
+    "p-006" = { name = "Nova Bluetooth Speaker", description = "Waterproof, 20h playtime.", price = "45.00", category = "Audio" }
+    "p-007" = { name = "Nova Wireless Earbuds", description = "Active noise cancelling, 30h with the case.", price = "59.99", category = "Audio" }
+    "p-008" = { name = "Nova Studio Microphone", description = "USB-C condenser mic for calls and podcasts.", price = "89.00", category = "Audio" }
+    "p-009" = { name = "Nova Sport Earphones", description = "Sweat-resistant neckband, 12h battery.", price = "29.99", category = "Audio" }
+    "p-010" = { name = "Nova Mini Soundbar", description = "Compact desk soundbar with Bluetooth 5.3.", price = "99.00", category = "Audio" }
+    "p-011" = { name = "Nova Kids Headphones", description = "Volume limited to 85 dB, foldable.", price = "34.50", category = "Audio" }
+    "p-012" = { name = "Nova Fitness Band", description = "Heart rate, sleep and step tracking.", price = "49.99", category = "Wearables" }
+    "p-013" = { name = "Nova Smart Ring", description = "Sleep and recovery insights, titanium shell.", price = "199.00", category = "Wearables" }
+    "p-014" = { name = "Nova GPS Running Watch", description = "Dual-band GPS, 14-day battery.", price = "249.00", category = "Wearables" }
+    "p-015" = { name = "Nova Kids Smart Watch", description = "Calls, location sharing and school mode.", price = "79.00", category = "Wearables" }
+    "p-016" = { name = "Nova Watch Charging Dock", description = "Magnetic nightstand dock for Nova watches.", price = "19.99", category = "Wearables" }
+    "p-017" = { name = "Nova Wireless Charger", description = "15W Qi pad with USB-C cable.", price = "27.50", category = "Computer accessories" }
+    "p-018" = { name = "Nova 1080p Webcam", description = "Autofocus, dual mics, privacy shutter.", price = "54.99", category = "Computer accessories" }
+    "p-019" = { name = "Nova Laptop Stand", description = "Aluminium stand with 6 height levels.", price = "39.99", category = "Computer accessories" }
+    "p-020" = { name = "Nova Portable SSD 1TB", description = "USB-C 10 Gbps, pocket-sized.", price = "89.99", category = "Computer accessories" }
+    "p-021" = { name = "Nova Power Bank 20000", description = "65W USB-C PD, charges laptops.", price = "44.99", category = "Computer accessories" }
+    "p-022" = { name = "Nova Desk Mat XL", description = "Water-resistant with stitched edges.", price = "19.50", category = "Computer accessories" }
+    "p-023" = { name = "Nova 65W GaN Charger", description = "Three ports, foldable plug.", price = "39.00", category = "Computer accessories" }
+    "p-024" = { name = "Nova Numeric Keypad", description = "Wireless 22-key keypad.", price = "22.00", category = "Computer accessories" }
   }
 
   # Lambda functions from the architecture diagram. `dir` is the folder under backend/.
@@ -160,6 +180,7 @@ module "dynamodb" {
         name        = { S = product.name }
         description = { S = product.description }
         price       = { N = product.price }
+        category    = { S = product.category }
       })
     }
   }
