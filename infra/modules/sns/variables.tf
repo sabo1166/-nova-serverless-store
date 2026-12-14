@@ -18,3 +18,9 @@ variable "email_endpoints" {
   type        = list(string)
   default     = []
 }
+
+variable "create_kms_key" {
+  description = "Create a customer managed KMS key (rotation on) whose policy lets CloudWatch alarms publish. When false, kms_master_key_id is used instead."
+  type        = bool
+  default     = true
+}
