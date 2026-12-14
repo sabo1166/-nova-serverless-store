@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (git-ignored) for local runs. CI passes -var="aws_region=..." itself.
+# Never put credentials or secrets in a tfvars file.
+aws_region         = "us-east-1"
+project            = "nova"
+environment        = "prod"
+log_retention_days = 30
+waf_rate_limit     = 2000
+alarm_email        = "" # set to receive alarm emails (the subscription must be confirmed)
+extra_cors_origins = ["http://localhost:5173"]

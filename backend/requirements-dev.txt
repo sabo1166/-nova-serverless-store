@@ -1,0 +1,4 @@
+# Test-only dependencies (Lambdas use the boto3 that ships with the Python runtime).
+boto3==1.35.90
+moto[dynamodb,sqs,events]==5.0.24
+pytest==9.0.3

@@ -1,0 +1,5 @@
+{
+  "apiUrl": "https://REPLACE_ME.execute-api.us-east-1.amazonaws.com",
+  "userPoolId": "us-east-1_REPLACE_ME",
+  "clientId": "REPLACE_ME"
+}

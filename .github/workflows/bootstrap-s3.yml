@@ -1,0 +1,217 @@
+name: Bootstrap S3 state bucket
+
+# Creates ONLY the Terraform remote-state bucket. It never touches the application stack.
+# Manual run only. Required config: see README.md ("GitHub configuration").
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One bootstrap at a time; never cancel a run that may be writing state.
+concurrency:
+  group: bootstrap-s3
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  BUCKET: ${{ vars.TF_STATE_BUCKET }}
+  TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+  TF_VAR_state_bucket_name: ${{ vars.TF_STATE_BUCKET }}
+
+# Job order (each `needs` the previous, so a failure stops everything after it):
+#   validate -> security-check -> bootstrap-plan -> bootstrap-apply (manual approval)
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Fails if vars.AWS_REGION, backend.tf and the aws_region defaults disagree, or if a state key
+      # has no lifecycle rule for its lock file. Needs no AWS access.
+      - name: Configuration consistency guards (region, lock keys)
+        env:
+          REQUIRE_AWS_REGION: "1"
+        run: bash .github/scripts/check-config-consistency.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive infra/bootstrap
+
+      - name: Terraform validate (no backend, no AWS access)
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      # Offline: mock AWS provider, no credentials. Proves no lifecycle rule can expire Terraform state.
+      - name: Terraform test (lifecycle safety, bucket baseline)
+        working-directory: infra/bootstrap
+        run: terraform test
+
+      - name: Shell script syntax
+        run: |
+          bash -n .github/scripts/bootstrap-state.sh
+          bash -n .github/scripts/check-config-consistency.sh
+
+  security-check:
+    name: security-check
+    needs: [validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Terraform security scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/bootstrap
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Secret scan (Gitleaks, full history)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks:v8.21.2 detect --source /repo --redact --no-banner --exit-code 1
+
+  bootstrap-plan:
+    name: bootstrap-plan
+    needs: [security-check]
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+    defaults:
+      run:
+        working-directory: infra/bootstrap
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required configuration
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          missing=0
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION BUCKET; do
+            if [ -z "${!name:-}" ]; then echo "::error::$name is not configured"; missing=1; fi
+          done
+          exit "$missing"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+
+      # Read-only on AWS: downloads the bootstrap state if the bucket already exists.
+      - name: Restore bootstrap state
+        run: bash ../../.github/scripts/bootstrap-state.sh restore
+
+      - name: Terraform init (local state, no backend)
+        run: terraform init -input=false
+
+      - name: Terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -lock-timeout=5m -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then exit 1; fi
+
+          terraform show -no-color tfplan > plan.txt
+          # Never allow the bootstrap to destroy or replace anything.
+          if terraform show -json tfplan | jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length > 0' >/dev/null; then
+            echo "::error::The plan would delete or replace resources. Refusing to continue."
+            exit 1
+          fi
+
+          echo "has_changes=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "plan_sha256=$(sha256sum plan.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Bootstrap plan (review before approving the apply job)'
+            echo '```'
+            head -n 1500 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # No state or plan file is uploaded as an artifact: they stay on this runner and are discarded.
+
+  bootstrap-apply:
+    name: bootstrap-apply
+    needs: [bootstrap-plan]
+    if: needs.bootstrap-plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    # Manual approval: configure "Required reviewers" on the `production` environment.
+    environment: production
+    defaults:
+      run:
+        working-directory: infra/bootstrap
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+
+      - name: Restore bootstrap state
+        run: bash ../../.github/scripts/bootstrap-state.sh restore
+
+      - name: Terraform init (local state, no backend)
+        run: terraform init -input=false
+
+      # Plans are not passed between jobs (they would need an artifact). Instead the plan is
+      # recomputed and must be byte-identical (SHA-256) to the one that was reviewed.
+      - name: Re-plan and compare with the reviewed plan
+        run: |
+          terraform plan -input=false -lock-timeout=5m -out=tfplan >/dev/null
+          terraform show -no-color tfplan > plan.txt
+          actual="$(sha256sum plan.txt | cut -d' ' -f1)"
+          expected="${{ needs.bootstrap-plan.outputs.plan_sha256 }}"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The plan changed since it was reviewed. Re-run the workflow."
+            exit 1
+          fi
+
+      - name: Terraform apply (reviewed plan)
+        id: apply
+        run: terraform apply -input=false -lock-timeout=5m tfplan
+
+      # Runs even if apply failed half-way so already-created resources are never lost from state.
+      - name: Persist bootstrap state to the bucket
+        if: ${{ always() && steps.apply.outcome != 'skipped' }}
+        run: bash ../../.github/scripts/bootstrap-state.sh persist
+
+      - name: Verify bucket settings
+        run: |
+          q() { aws s3api "$@" --bucket "$BUCKET"; }
+          test "$(q get-bucket-versioning --query Status --output text)" = "Enabled"
+          test "$(q get-bucket-encryption --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm' --output text)" = "AES256"
+          test "$(q get-public-access-block --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' --output text | tr -s '\t' ' ')" = "True True True True"
+          test "$(q get-bucket-ownership-controls --query 'OwnershipControls.Rules[0].ObjectOwnership' --output text)" = "BucketOwnerEnforced"
+          q get-bucket-policy --query Policy --output text | jq -e '.Statement[] | select(.Sid=="DenyInsecureTransport")' >/dev/null
+          aws s3api head-object --bucket "$BUCKET" --key bootstrap/terraform.tfstate >/dev/null
+          echo "Bucket settings and persisted state verified."

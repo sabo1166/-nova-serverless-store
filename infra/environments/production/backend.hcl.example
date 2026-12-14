@@ -1,0 +1,6 @@
+# Copy to backend.hcl (git-ignored) and use it for local runs:
+#   terraform init -backend-config=backend.hcl
+# The values below are the approved ones. In GitHub Actions they come from the variables
+# TF_STATE_BUCKET and AWS_REGION. The region must match the one in backend.tf.
+bucket = "nova-serverless-store-terraform-state-2026"
+region = "us-east-1"

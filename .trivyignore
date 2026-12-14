@@ -1,0 +1,6 @@
+# Accepted findings for the Trivy Terraform scan. Keep each entry justified.
+
+# S3 buckets use SSE-S3 (AES-256) by design: SSE-S3 is an explicit project requirement for the
+# state bucket, and the frontend/CloudTrail buckets hold no secrets. A customer-managed KMS key
+# would add cost and key-policy complexity without a matching threat.
+AVD-AWS-0132

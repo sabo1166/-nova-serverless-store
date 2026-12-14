@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Static checks only (no GitHub variables needed): region literals agree, every state key has a
+      # lifecycle rule for its lock file, use_lockfile stays true.
+      - name: Configuration consistency guards (region, lock keys)
+        run: |
+          bash -n .github/scripts/check-config-consistency.sh
+          bash .github/scripts/check-config-consistency.sh
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.2"
+      - name: Format check
+        run: terraform fmt -check -recursive
+      - name: Validate production root (no backend, no credentials needed)
+        working-directory: infra/environments/production
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Test production root (offline mock provider, no credentials)
+        working-directory: infra/environments/production
+        run: terraform test
+      - name: Validate and test bootstrap (offline mock provider, no credentials)
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+      - name: Validate each module
+        run: |
+          for dir in infra/modules/*/; do
+            terraform -chdir="$dir" init -backend=false -input=false >/dev/null
+            terraform -chdir="$dir" validate
+          done
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Lambda code
+        run: python -m compileall -q backend
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
